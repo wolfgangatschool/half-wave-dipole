@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html>
+<head>
+<style>
+  body { margin:0; background:#e8edf2; font-family:sans-serif; color:#111; }
+  h2.sr-only { position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0); }
+  .container { padding:10px; display:inline-flex; flex-direction:column; align-items:center; gap:8px; }
+  .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; justify-content:center; }
+  canvas { display:block; background:#fff; border-radius:10px; box-shadow:0 2px 8px rgba(0,0,0,0.13); }
+  .legend { background:#fff; border-radius:8px; border:1px solid #ccc; padding:8px 14px; display:flex; gap:20px; align-items:center; justify-content:center; flex-wrap:wrap; box-sizing:border-box; }
+  .li { display:flex; align-items:center; gap:7px; }
+  .li span { font-size:13px; color:#111; font-weight:500; }
+  .ll { width:26px; height:4px; border-radius:2px; flex-shrink:0; }
+  .lc { width:13px; height:13px; border-radius:50%; flex-shrink:0; }
+  input[type=range] {
+    -webkit-appearance:none; appearance:none;
+    width:140px; height:6px; border-radius:3px;
+    background:#94a3b8; outline:none; cursor:pointer;
+  }
+  input[type=range]::-webkit-slider-thumb {
+    -webkit-appearance:none; width:20px; height:20px; border-radius:50%;
+    background:#1d4ed8; cursor:pointer; border:2px solid #fff;
+    box-shadow:0 1px 4px rgba(0,0,0,0.3);
+  }
+  input[type=range]::-moz-range-track { background:#94a3b8; height:6px; border-radius:3px; }
+  input[type=range]::-moz-range-thumb {
+    width:20px; height:20px; border-radius:50%;
+    background:#1d4ed8; cursor:pointer; border:2px solid #fff;
+  }
+</style>
+</head>
+<body>
+<h2 class="sr-only">Animation der Strom-, Spannungs- und Ladungsverteilung am λ/2-Dipol</h2>
+<div class="container">
+  <div class="row" id="btnRow"></div>
+  <div class="row">
+    <label style="font-size:13px;font-weight:600;color:#374151;">Geschwindigkeit:</label>
+    <input type="range" id="speedSlider" min="0" max="0.4" step="0.005" value="0.4">
+    <span style="font-size:13px;font-weight:600;color:#1d4ed8;min-width:36px;" id="speedVal">100%</span>
+  </div>
+  <canvas id="c" width="490" height="370"></canvas>
+  <div class="legend" style="width:490px;">
+    <div class="li"><div class="ll" style="background:#f97316;"></div><span>Strom I(z)</span></div>
+    <div class="li"><div class="ll" style="background:#16a34a;"></div><span>Spannung V(z)</span></div>
+    <div class="li"><div class="lc" style="background:#dc2626;"></div><span>+ Ladung</span></div>
+    <div class="li"><div class="lc" style="background:#2563eb;"></div><span>− Ladung</span></div>
+  </div>
+</div>
+<script>
+const canvas = document.getElementById('c');
+const ctx    = canvas.getContext('2d');
+const W = canvas.width, H = canvas.height;
+
+const PHASE_T      = [0, 0.25, 0.5, 0.75];
+const PHASE_LABELS = ['t = 0','t = T/4','t = T/2','t = 3T/4'];
+
+// Phase buttons: all identical style, never highlighted
+const BTN_BASE  = 'padding:7px 16px;border-radius:7px;border:2px solid #374151;background:#374151;color:#fff;cursor:pointer;font-size:13px;font-weight:700;line-height:1.2;';
+const BTN_GREEN = 'padding:7px 16px;border-radius:7px;border:2px solid #15803d;background:#15803d;color:#fff;cursor:pointer;font-size:13px;font-weight:700;line-height:1.2;';
+
+let phIdx=0, animT=0, animating=false, lastTime=null, animSpeed=0.4;
+
+document.getElementById('speedSlider').oninput = function(){
+  animSpeed = parseFloat(this.value);
+  document.getElementById('speedVal').textContent = Math.round(animSpeed/0.4*100)+'%';
+};
+
+const btnRow=document.getElementById('btnRow');
+PHASE_T.forEach((p,i)=>{
+  const b=document.createElement('button');
+  b.setAttribute('style', BTN_BASE);
+  b.textContent=PHASE_LABELS[i];
+  b.onclick=()=>{
+    stopAnim(); phIdx=i; animT=p;
+    drawFrame(p);
+  };
+  btnRow.appendChild(b);
+});
+
+const animBtn=document.createElement('button');
+animBtn.setAttribute('style',BTN_BASE);
+animBtn.textContent='▶ Animieren';
+animBtn.onclick=()=>{ if(animating) stopAnim(); else startAnim(); };
+btnRow.appendChild(animBtn);
+
+function startAnim(){
+  animating=true; animBtn.textContent='⏸ Pause';
+  animBtn.setAttribute('style',BTN_GREEN);
+  lastTime=null; requestAnimationFrame(loop);
+}
+function stopAnim(){
+  animating=false; animBtn.textContent='▶ Animieren';
+  animBtn.setAttribute('style',BTN_BASE);
+}
+function loop(ts){
+  if(!animating) return;
+  if(!lastTime) lastTime=ts;
+  animT=(animT+(ts-lastTime)/1000*animSpeed)%1; lastTime=ts;
+  const idx=Math.round(animT*4)%4;
+  if(idx!==phIdx) phIdx=idx;
+  drawFrame(animT); requestAnimationFrame(loop);
+}
+
+function drawHFSource(cx,cy,r){
+  ctx.beginPath(); ctx.arc(cx,cy,r,0,2*Math.PI);
+  ctx.fillStyle='#fff'; ctx.fill();
+  ctx.strokeStyle='#444'; ctx.lineWidth=1.8; ctx.stroke();
+  const sw=r*1.15, amp=r*0.36, steps=60;
+  ctx.beginPath(); ctx.strokeStyle='#444'; ctx.lineWidth=1.8;
+  for(let i=0;i<=steps;i++){
+    const x=cx-sw/2+sw*i/steps, y=cy-amp*Math.sin(i/steps*2*Math.PI);
+    i===0?ctx.moveTo(x,y):ctx.lineTo(x,y);
+  }
+  ctx.stroke();
+}
+
+function drawFrame(t){
+  ctx.clearRect(0,0,W,H);
+  const ω=2*Math.PI*t, cosW=Math.cos(ω), sinW=Math.sin(ω);
+
+  const cx=250, aTop=50, aBot=H-50, aC=(aTop+aBot)/2, arm=(aBot-aTop)/2;
+  const rW=6, sc=125, srcR=17, rodGap=5, srcX=cx+60;
+
+  const getI  = z =>  Math.cos(Math.PI/2*z)*(-sinW);
+  const getVu = z =>  Math.sin(Math.PI/2*z)*cosW;
+  const getVl = z => -Math.sin(Math.PI/2*z)*cosW;
+
+  // Hilfslinien
+  ctx.setLineDash([6,5]); ctx.strokeStyle='#999'; ctx.lineWidth=1.2;
+  [aTop,aC,aBot].forEach(y=>{
+    ctx.beginPath(); ctx.moveTo(cx-162,y); ctx.lineTo(cx+162,y); ctx.stroke();
+  });
+  ctx.setLineDash([]);
+
+  // Metallstab
+  const gr=ctx.createLinearGradient(cx-rW,0,cx+rW,0);
+  gr.addColorStop(0,'#999'); gr.addColorStop(0.25,'#e0e0e0');
+  gr.addColorStop(0.5,'#f5f5f5'); gr.addColorStop(0.75,'#e0e0e0'); gr.addColorStop(1,'#999');
+  [[aTop,aC-rodGap],[aBot,aC+rodGap]].forEach(([yTip,yS])=>{
+    ctx.fillStyle=gr;
+    ctx.fillRect(cx-rW, Math.min(yS,yTip), rW*2, Math.abs(yTip-yS));
+    ctx.strokeStyle='#bbb'; ctx.lineWidth=1;
+    ctx.strokeRect(cx-rW, Math.min(yS,yTip), rW*2, Math.abs(yTip-yS));
+  });
+
+  // Verbindungsdrähte
+  ctx.strokeStyle='#444'; ctx.lineWidth=1.8;
+  ctx.beginPath(); ctx.moveTo(cx+rW,aC-rodGap); ctx.lineTo(srcX,aC-rodGap); ctx.lineTo(srcX,aC-srcR); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(cx+rW,aC+rodGap); ctx.lineTo(srcX,aC+rodGap); ctx.lineTo(srcX,aC+srcR); ctx.stroke();
+
+  drawHFSource(srcX, aC, srcR);
+
+  // Spannungskurven
+  ctx.lineWidth=2.5; ctx.strokeStyle='#16a34a';
+  [[aTop,getVu],[aBot,getVl]].forEach(([yTip,fn])=>{
+    ctx.beginPath();
+    for(let i=0;i<=250;i++){
+      const z=i/250, y=aC+(yTip-aC)*z, x=cx+fn(z)*sc;
+      i===0?ctx.moveTo(x,y):ctx.lineTo(x,y);
+    }
+    ctx.stroke();
+  });
+
+  // Ladungspunkte
+  function dot(x,y,q){
+    const r=Math.abs(q)*15+4, col=q>0?'#dc2626':'#2563eb';
+    ctx.beginPath(); ctx.arc(x,y,r,0,2*Math.PI);
+    ctx.fillStyle=col+'35'; ctx.fill();
+    ctx.strokeStyle=col; ctx.lineWidth=2; ctx.stroke();
+    ctx.fillStyle=col; ctx.font='bold 13px sans-serif'; ctx.textAlign='center';
+    ctx.fillText(q>0?'+':'−',x,y+5);
+  }
+  if(Math.abs(cosW)>0.05){ dot(cx,aTop,cosW); dot(cx,aBot,-cosW); }
+
+  // Stromkurve (zuletzt)
+  ctx.lineWidth=2.5; ctx.strokeStyle='#f97316';
+  [aTop,aBot].forEach(yTip=>{
+    ctx.beginPath();
+    for(let i=0;i<=250;i++){
+      const z=i/250, y=aC+(yTip-aC)*z, x=cx+getI(z)*sc;
+      i===0?ctx.moveTo(x,y):ctx.lineTo(x,y);
+    }
+    ctx.stroke();
+  });
+
+  // Mitbewegende Beschriftungen
+  const zI=0.28, xI=cx+getI(zI)*sc, yI=aC+(aTop-aC)*zI;
+  ctx.font='bold 13px sans-serif'; ctx.fillStyle='#ea580c';
+  ctx.textAlign=xI>cx?'left':'right';
+  ctx.fillText('I(z)', xI+(xI>cx?8:-8), yI);
+
+  const zV=0.82, xV=cx+getVu(zV)*sc, yV=aC+(aTop-aC)*zV;
+  ctx.font='bold 13px sans-serif'; ctx.fillStyle='#15803d';
+  ctx.textAlign=xV>=cx?'left':'right';
+  ctx.fillText('V(z)', xV+(xV>=cx?8:-8), yV);
+
+  // Achsenbeschriftungen
+  ctx.font='13px sans-serif'; ctx.fillStyle='#444'; ctx.textAlign='right';
+  ctx.fillText('+λ/4', cx-rW-10, aTop+10);
+  ctx.fillText('−λ/4', cx-rW-10, aBot-4);
+  ctx.fillText('0',    cx-rW-10, aC+5);
+
+  ctx.save();
+  ctx.translate(cx-172, aC); ctx.rotate(-Math.PI/2);
+  ctx.fillStyle='#555'; ctx.font='13px sans-serif'; ctx.textAlign='center';
+  ctx.fillText('z (Position entlang Antenne)',0,0);
+  ctx.restore();
+}
+
+drawFrame(0);
+</script>
+</body>
+</html>
